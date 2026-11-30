@@ -575,3 +575,27 @@ test("a friend Blend mixes your plays with a friend's tracks, or their artists' 
   db.prepare("UPDATE hub_links SET share_listening = 0").run();
   assert.equal(await getUserMix(userId, "friend-blend-nova_k", NOW), null);
 });
+
+test("Decade mixes play at most 2 songs from one album and no artist twice in a row", async () => {
+  for (const name of [
+    "Air",
+    "Beck",
+    "Blur",
+    "Bjork",
+    "Moby",
+    "Oasis",
+    "Pulp",
+    "Suede",
+    "Tool",
+    "Yes",
+  ]) {
+    addArtist(name, 6);
+  }
+  db.prepare("UPDATE library_albums SET release_date = '1995-06-01'").run();
+
+  const mix = (await getUserMixes(userId, NOW)).find((each) => each.id === "decade-1990")!;
+  const artists = mix.trackIds.map(artistOf);
+
+  assert.equal(mix.trackIds.length, 20);
+  assert.ok(artists.every((artist, index) => artist !== artists[index - 1]));
+});

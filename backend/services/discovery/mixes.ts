@@ -4,7 +4,7 @@ import type { LibraryArtistsRow } from "../../db/rows.ts";
 import BoundedMap from "../boundedMap.ts";
 import { PLAY_HALF_LIFE_MS } from "../../../lib/spotifyExport.ts";
 import { getSpotifyImportPlayWeights } from "../spotify/spotifyImport.ts";
-import { buildRadio, radioPicks } from "../radio.ts";
+import { buildRadio, radioPicks, spreadArtists } from "../radio.ts";
 import { matchesArtistKeys } from "../../../lib/artistMatch.ts";
 import { getBlockedArtistKeys } from "./feedback.ts";
 import { DAILY_SEED_ARTISTS, dailyMixGroups, genreGroups } from "./dailyMixGroups.ts";
@@ -32,6 +32,7 @@ const DECADE_MIXES = 3;
 const MIN_DECADE_TRACKS = 50;
 const MIN_PLAYED_FOR_UNPLAYED = 50;
 const PER_ARTIST = 3;
+const PER_ALBUM = 2;
 const ON_REPEAT_MS = 30 * DAY_MS;
 const REWIND_MS = 365 * DAY_MS;
 const TOP_ARTIST_MS = 90 * DAY_MS;
@@ -64,7 +65,13 @@ type TrackPlays = {
   lastPlayedAt: number;
 };
 
-type Candidate = { trackId: number; artistId: number; artist: string; title: string };
+type Candidate = {
+  trackId: number;
+  artistId: number;
+  albumId: number;
+  artist: string;
+  title: string;
+};
 
 type LibraryArtist = Pick<LibraryArtistsRow, "id" | "name" | "mbid">;
 
@@ -74,7 +81,7 @@ const AVAILABLE = `EXISTS (
 )`;
 
 const CANDIDATES = `
-  SELECT track.id AS trackId, album.artist_id AS artistId,
+  SELECT track.id AS trackId, album.artist_id AS artistId, album.id AS albumId,
          lower(coalesce(track.artist_name, artist.name)) AS artist, lower(track.title) AS title
   FROM library_albums AS album
   JOIN library_artists AS artist ON artist.id = album.artist_id
@@ -166,15 +173,18 @@ function pick(
     }))
     .sort((left, right) => right.key - left.key);
   const perArtist = new Map<number, number>();
-  const picked: number[] = [];
+  const perAlbum = new Map<number, number>();
+  const picked: Candidate[] = [];
   for (const { candidate } of ranked) {
     if (picked.length >= MIX_SIZE) break;
     const count = perArtist.get(candidate.artistId) ?? 0;
-    if (count >= PER_ARTIST) continue;
+    const fromAlbum = perAlbum.get(candidate.albumId) ?? 0;
+    if (count >= PER_ARTIST || fromAlbum >= PER_ALBUM) continue;
     perArtist.set(candidate.artistId, count + 1);
-    picked.push(candidate.trackId);
+    perAlbum.set(candidate.albumId, fromAlbum + 1);
+    picked.push(candidate);
   }
-  return picked;
+  return spreadArtists(picked).map((candidate) => candidate.trackId);
 }
 
 function resolvePlays(plays: TrackPlays[]) {

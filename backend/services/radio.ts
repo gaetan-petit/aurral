@@ -447,9 +447,9 @@ function listeningSignals(userId: number | null, now: number) {
   };
 }
 
-function spreadArtists(picks: Candidate[]) {
+export function spreadArtists<Track extends { artistId: number; albumId: number }>(picks: Track[]) {
   const remaining = [...picks];
-  const ordered: Candidate[] = [];
+  const ordered: Track[] = [];
   const left = new Map<number, number>();
   const albumLeft = new Map<number, number>();
   const lastAlbumOf = new Map<number, number>();
